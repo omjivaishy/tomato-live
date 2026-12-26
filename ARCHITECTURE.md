@@ -80,6 +80,10 @@ orders dispatched at the same moment can overtake each other. It never relaxes c
 | Straight-line ETA | No map API | Ignores roads and traffic |
 | Rules decide delay reasons | No invented causes | Only the listed reasons |
 
+## Tracking page
+One static HTML file served by the app. It reads the SSE stream, asks the OSRM demo server for road geometry and
+animates the rider along it. This sends route coordinates to a third party, which is acceptable for test data only.
+
 ## Known limits
 - Riders are searched within 5 km of the restaurant, 8 km in a surge.
 - An order waiting over 30 minutes is no longer retried.
