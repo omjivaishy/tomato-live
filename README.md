@@ -26,9 +26,11 @@ Password: `tomato123`.
 |---|---|---|
 | v1 | Auth, roles, errors, docs, eval actors | Done |
 | v2 | Orders, idempotency, state machine, payment webhook | Done |
-| v3-v7 | Locations, dispatch, tracking, AI, release | Planned |
+| v3 | Rider locations, nearest search, offline after 60s | Done |
+| v4-v7 | Dispatch, tracking, AI, release | Planned |
 | v8-v10 | Rate limiting, batching, surge | Planned |
 
 ## AI usage log
 - v1: Claude generated the project foundation and tests.
 - v2: Claude generated orders, payments and their tests.
+- v3: Claude generated rider locations and their tests.

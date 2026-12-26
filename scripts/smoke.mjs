@@ -14,7 +14,7 @@ const call = async (path, body, headers = {}) => {
   return json;
 };
 
-const actors = await call('/api/eval/actors', { restaurants: 1, customers: 1, near: { lat: 26.45, lng: 80.33 } });
+const actors = await call('/api/eval/actors', { riders: 1, restaurants: 1, customers: 1, near: { lat: 26.45, lng: 80.33 } });
 const auth = (actor) => ({ authorization: `Bearer ${actor.token}` });
 const order = await call('/api/orders',
   { restaurant_id: actors.restaurants[0].id, items: [{ name: 'Roll', qty: 2, price: 120 }] },
@@ -25,4 +25,6 @@ const v1 = createHmac('sha256', process.env.WEBHOOK_SECRET).update(`${t}.${body}
 await call('/api/payments/webhook', body, { 'x-signature': `t=${t},v1=${v1}` });
 await call(`/api/orders/${order.id}/status`, { status: 'ACCEPTED' }, auth(actors.restaurants[0]));
 await call(`/api/orders/${order.id}/status`, { status: 'READY' }, auth(actors.restaurants[0]));
-console.log('v2 smoke test passed');
+const rider = actors.riders[0];
+await call(`/api/riders/${rider.id}/location`, { lat: 26.451, lng: 80.331 }, auth(rider));
+console.log('smoke test passed');

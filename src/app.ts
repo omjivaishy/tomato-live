@@ -10,6 +10,7 @@ import { authRoutes } from './modules/auth/routes.ts';
 import { evalRoutes } from './modules/eval/routes.ts';
 import { orderRoutes } from './modules/orders/routes.ts';
 import { paymentRoutes } from './modules/payments/routes.ts';
+import { riderRoutes } from './modules/riders/routes.ts';
 import { redis } from './redis.ts';
 
 export async function buildApp({ logger = true } = {}) {
@@ -35,6 +36,7 @@ export async function buildApp({ logger = true } = {}) {
   });
   await app.register(authRoutes);
   await app.register(orderRoutes);
+  await app.register(riderRoutes);
   await app.register(paymentRoutes);
   if (config.evalEnabled) await app.register(evalRoutes);
   return app;
