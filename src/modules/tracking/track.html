@@ -3,92 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tomato Live tracking</title>
+<title>Tomato Live: track your order</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&family=Mukta:wght@400;600&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 12px; }
-  input, button { font: inherit; padding: 10px; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
-  #eta { font-size: 1.8rem; font-weight: 700; margin: 4px 0; }
-  #map { height: 320px; border-radius: 12px; }
-  ol { list-style: none; padding: 0; } li { padding: 4px 0; opacity: .45; } li.on { opacity: 1; font-weight: 600; }
-  .pin { font-size: 26px; transition: transform 1s linear; }
+:root { --red:#c81e3a; --leaf:#1f7a4d; --ink:#23181a; --mist:#f2f3f5; --gold:#f2a900; }
+* { box-sizing:border-box; margin:0; }
+[hidden] { display:none !important; }
+body { font:16px/1.5 Mukta,system-ui,sans-serif; color:var(--ink); background:var(--mist); }
+h1,h2 { font-family:'Baloo 2',system-ui,sans-serif; line-height:1.15; }
+input,button { font:inherit; border-radius:10px; padding:11px 14px; border:1px solid #cfd2d8; }
+button { background:var(--red); color:#fff; border:0; font-weight:600; cursor:pointer; }
+button:disabled { opacity:.5; }
+:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+#login { max-width:380px; margin:8vh auto; padding:24px; display:grid; gap:10px; }
+#view { display:grid; grid-template-rows:42vh auto; min-height:100vh; }
+#map { z-index:0; background:#e8eaed; }
+aside { background:#fff; }
+header { background:var(--red); color:#fff; padding:18px 20px; }
+header h1 { font-size:2.4rem; }
+#road { position:relative; margin:22px 24px 6px; height:6px; background:#e3e5e9; border-radius:3px; }
+#done { height:100%; width:0; background:var(--leaf); border-radius:3px; transition:width 1s; }
+#scooter { position:absolute; top:-20px; left:0; font-size:28px; transform:translateX(-50%) scaleX(-1); transition:left 1s; }
+#steps { display:flex; justify-content:space-between; padding:6px 12px 14px; list-style:none; font-size:.82rem; color:#6b6f76; }
+#steps .on { color:var(--leaf); font-weight:600; }
+section { padding:16px 20px 20px; border-top:8px solid var(--mist); }
+#chat { display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; margin:10px 0; }
+#chat p { padding:8px 13px; border-radius:16px 16px 16px 4px; background:var(--mist); max-width:85%; align-self:flex-start; }
+#chat p.me { background:var(--ink); color:#fff; align-self:flex-end; border-radius:16px 16px 4px 16px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.chips button { background:#fff; color:var(--red); border:1px solid var(--red); padding:6px 14px; border-radius:20px; }
+#ask { display:flex; gap:8px; } #ask input { flex:1; min-width:0; }
+.pin { font-size:28px; transition:transform 1s linear; }
+@media (min-width:820px) {
+  #view { grid-template:100vh / 1fr 420px; }
+  aside { overflow-y:auto; }
+}
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
 <form id="login">
-  <input id="email" type="email" placeholder="Email" required>
-  <input id="password" type="password" placeholder="Password" required>
-  <input id="order" placeholder="Order ID" required>
+  <h1>Track your order</h1>
+  <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+  <input id="password" type="password" placeholder="Password" aria-label="Password" required>
+  <input id="order" placeholder="Order ID" aria-label="Order ID" required>
   <button>Track order</button>
+  <p id="loginError" role="alert"></p>
 </form>
-<div id="view" hidden>
-  <div id="link">Connecting…</div>
-  <div id="eta"></div>
+<main id="view" hidden>
   <div id="map"></div>
-  <ol id="steps"></ol>
-  <button id="why">Why is it late?</button>
-  <p id="answer"></p>
-</div>
+  <aside>
+    <header>
+      <h1 id="eta" aria-live="polite">Finding your order</h1>
+      <p id="headline"></p>
+      <p id="link">Connecting…</p>
+    </header>
+    <div id="road"><div id="done"></div><span id="scooter" aria-hidden="true">🛵</span></div>
+    <ol id="steps"></ol>
+    <section>
+      <h2>Ask about this order</h2>
+      <div id="chat" aria-live="polite"><p>Hi! I can check where your order is and why it might be late.</p></div>
+      <div class="chips"><button type="button">Where is my order?</button><button type="button">Why is it late?</button></div>
+      <form id="ask">
+        <input id="question" maxlength="500" placeholder="Type your question" aria-label="Your question" required>
+        <button id="send">Send</button>
+      </form>
+    </section>
+  </aside>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
-const STEPS = { PLACED: 'Placed', ACCEPTED: 'Accepted', READY: 'Ready', PICKED_UP: 'Picked up', DELIVERED: 'Delivered' };
-let map, rider, status, finished = false, lastPing = 0;
+const STEPS = { PLACED: 'Placed', ACCEPTED: 'Cooking', READY: 'Ready', PICKED_UP: 'On the way', DELIVERED: 'Delivered' };
+const HEADLINES = { PLACED: 'Waiting for the restaurant to accept', ACCEPTED: 'The kitchen is preparing your food',
+  READY: 'Your food is packed and ready', PICKED_UP: 'Your rider is heading to you',
+  DELIVERED: 'Enjoy your meal', CANCELLED: 'This order was cancelled' };
+let map, rider, status, hasRider = false, finished = false, lastPing = 0;
 
-const icon = (emoji) => L.divIcon({ html: emoji, className: 'pin', iconSize: [30, 30] });
-const showEta = (s) => {
-  $('eta').textContent = status === 'DELIVERED' ? 'Delivered' : status === 'CANCELLED' ? 'Order cancelled'
-    : 'Arriving in ' + Math.max(1, Math.ceil(s / 60)) + ' min';
-};
-const moveRider = (p) => {
+const icon = (emoji) => L.divIcon({ html: emoji, className: 'pin', iconSize: [32, 32] });
+const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
+
+function showEta(seconds) {
+  $('eta').textContent = status === 'DELIVERED' ? 'Delivered' : status === 'CANCELLED' ? 'Cancelled'
+    : `Arriving in ${Math.max(1, Math.ceil(seconds / 60))} min`;
+}
+function moveRider(p) {
   if (!p) return;
   lastPing = p.at;
   if (rider) rider.setLatLng([p.lat, p.lng]);
-  else rider = L.marker([p.lat, p.lng], { icon: icon('🛵') }).addTo(map);
-};
+  else rider = L.marker([p.lat, p.lng], { icon: icon('🛵'), title: 'Your rider' }).addTo(map);
+}
+function progress() {
+  const reached = Object.keys(STEPS).indexOf(status);
+  const percent = Math.max(0, reached) * 25 + '%';
+  $('done').style.width = percent;
+  $('scooter').style.left = percent;
+  $('steps').replaceChildren(...Object.values(STEPS).map((label, i) => element('li', label, i <= reached ? 'on' : '')));
+}
+function drawMap(data) {
+  map = L.map('map', { zoomControl: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }).addTo(map);
+  const points = [data.restaurant, data.drop].map((p) => [p.lat, p.lng]);
+  L.marker(points[0], { icon: icon('🍅'), title: 'Restaurant' }).addTo(map);
+  L.marker(points[1], { icon: icon('🏠'), title: 'Delivery address' }).addTo(map);
+  L.polyline(points, { color: '#c81e3a', dashArray: '6 8' }).addTo(map);
+  map.fitBounds(points, { padding: [50, 50], maxZoom: 15 });
+}
 
 function show(event, data) {
-  if (event !== 'location') {
+  if (event === 'location') {
+    hasRider = true;
+    moveRider(data);
+  } else {
     status = data.status;
+    hasRider = Boolean(data.rider_id);
     finished = status === 'DELIVERED' || status === 'CANCELLED';
-    if (!map) {
-      map = L.map('map');
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }).addTo(map);
-      const points = [data.restaurant, data.drop].map((p) => [p.lat, p.lng]);
-      L.marker(points[0], { icon: icon('🍅') }).addTo(map);
-      L.marker(points[1], { icon: icon('🏠') }).addTo(map);
-      map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
-    }
-    const reached = Object.keys(STEPS).indexOf(status);
-    $('steps').replaceChildren(...Object.entries(STEPS).map(([, label], i) => {
-      const li = document.createElement('li');
-      li.textContent = (i <= reached ? '✓ ' : '○ ') + label;
-      li.className = i <= reached ? 'on' : '';
-      return li;
-    }));
+    if (!map) drawMap(data);
     moveRider(data.rider_location);
     if (finished && rider) { rider.remove(); rider = null; }
-  } else moveRider(data);
+    const waiting = status === 'READY' && !hasRider;
+    $('headline').textContent = waiting ? 'Food is ready. Finding a rider' : HEADLINES[status];
+    progress();
+  }
   showEta(data.eta_seconds);
+}
+
+function online() {
+  const age = Math.round((Date.now() - lastPing) / 1000);
+  $('link').textContent = finished ? 'Tracking has ended' : rider && age > 20 ? `Rider location last updated ${age}s ago`
+    : hasRider ? '● Live' : '● Live, no rider yet';
+}
+
+async function ask(question, orderId, token) {
+  const chat = $('chat');
+  const buttons = [$('send'), ...document.querySelectorAll('.chips button')];
+  buttons.forEach((b) => (b.disabled = true));
+  const reply = element('p', 'Checking your order…');
+  chat.append(element('p', question, 'me'), reply);
+  chat.scrollTop = chat.scrollHeight;
+  try {
+    const res = await fetch('/api/support/ask', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ question, order_id: orderId }),
+    });
+    const body = await res.json();
+    reply.textContent = res.ok ? body.answer : res.status === 429 ? 'Too many questions. Wait a minute, then ask again.'
+      : res.status === 401 ? 'Your session ended. Reload and sign in again.' : 'Support could not answer. Try again.';
+  } catch {
+    reply.textContent = 'No connection. Check your internet and try again.';
+  }
+  buttons.forEach((b) => (b.disabled = false));
+  chat.scrollTop = chat.scrollHeight;
 }
 
 // fetch instead of EventSource, so the token travels in a header and not in the URL.
 async function track(orderId, token) {
   $('login').hidden = true;
   $('view').hidden = false;
-  $('why').onclick = async () => {
-    $('answer').textContent = 'Checking…';
-    const res = await fetch('/api/support/ask', {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ question: 'Why is my order late?', order_id: orderId }),
-    }).catch(() => null);
-    $('answer').textContent = res?.ok ? (await res.json()).answer : 'Support is unavailable. Please try again.';
+  document.querySelectorAll('.chips button').forEach((b) => (b.onclick = () => ask(b.textContent, orderId, token)));
+  $('ask').onsubmit = (e) => {
+    e.preventDefault();
+    const question = $('question').value.trim();
+    if (!question || $('send').disabled) return;
+    $('question').value = '';
+    ask(question, orderId, token);
   };
   while (!finished) {
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/track`, { headers: { authorization: `Bearer ${token}` } });
-      if (res.status >= 400 && res.status < 500) {
-        $('link').textContent = 'Cannot track this order. Reload and check your login and order ID.';
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+        $('eta').textContent = 'Cannot track this order';
+        $('link').textContent = 'Reload, then check your login and order ID.';
         return;
       }
       if (!res.ok) throw new Error();
@@ -103,22 +189,13 @@ async function track(orderId, token) {
         for (const block of blocks) {
           const event = /^event: (.*)$/m.exec(block)?.[1];
           const data = /^data: (.*)$/m.exec(block)?.[1];
-          if (event && data) show(event, JSON.parse(data));
-          online();
+          if (event && data) { show(event, JSON.parse(data)); online(); }
         }
       }
     } catch { /* retry below */ }
-    if (!finished) $('link').textContent = 'Reconnecting…';
-    await new Promise((r) => setTimeout(r, 2000));
-  }
-}
-
-function online() {
-  if (finished) $('link').textContent = 'Order closed';
-  else if (!rider) $('link').textContent = '● Live · waiting for rider';
-  else {
-    const age = Math.round((Date.now() - lastPing) / 1000);
-    $('link').textContent = age > 20 ? `Rider location last updated ${age}s ago` : '● Live';
+    if (finished) online();
+    else $('link').textContent = 'Reconnecting…';
+    await new Promise((r) => setTimeout(r, 3000));
   }
 }
 
@@ -127,8 +204,11 @@ $('login').addEventListener('submit', async (e) => {
   const res = await fetch('/api/auth/login', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email: $('email').value, password: $('password').value }),
-  });
-  if (!res.ok) return alert('Wrong email or password');
+  }).catch(() => null);
+  if (!res?.ok) {
+    $('loginError').textContent = res?.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed. Check your email and password.';
+    return;
+  }
   track($('order').value.trim(), (await res.json()).token);
 });
 
