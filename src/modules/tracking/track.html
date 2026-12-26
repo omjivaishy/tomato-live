@@ -35,7 +35,9 @@ section { padding:16px 20px 20px; border-top:8px solid var(--mist); }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
 .chips button { background:#fff; color:var(--red); border:1px solid var(--red); padding:6px 14px; border-radius:20px; }
 #ask { display:flex; gap:8px; } #ask input { flex:1; min-width:0; }
-.pin { font-size:28px; transition:transform 1s linear; }
+.pin { font-size:28px; }
+.rider div { width:34px; height:34px; border-radius:50%; background:var(--ink); border:3px solid #fff; box-shadow:0 2px 8px #0006; display:grid; place-items:center; }
+.rider svg { width:18px; height:18px; fill:#fff; }
 @media (min-width:820px) {
   #view { grid-template:100vh / 1fr 420px; }
   aside { overflow-y:auto; }
@@ -88,12 +90,90 @@ function showEta(seconds) {
   $('eta').textContent = status === 'DELIVERED' ? 'Delivered' : status === 'CANCELLED' ? 'Cancelled'
     : `Arriving in ${Math.max(1, Math.ceil(seconds / 60))} min`;
 }
-function moveRider(p) {
-  if (!p) return;
-  lastPing = p.at;
-  if (rider) rider.setLatLng([p.lat, p.lng]);
-  else rider = L.marker([p.lat, p.lng], { icon: icon('🛵'), title: 'Your rider' }).addTo(map);
+// Road geometry from the public OSRM demo server; a straight line if it cannot be reached.
+async function road(points) {
+  try {
+    const path = points.map(([lat, lng]) => `${lng},${lat}`).join(';');
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson`,
+      { signal: AbortSignal.timeout(5000) });
+    return (await res.json()).routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+  } catch {
+    return points;
+  }
 }
+
+// The closest point on a path: which segment, where on it, and how far away in metres.
+function snap(path, p) {
+  const kx = 111320 * Math.cos((p[0] * Math.PI) / 180), ky = 110540;
+  let best = { i: 0, point: path[0], metres: Infinity };
+  for (let i = 0; i < path.length - 1; i++) {
+    const ax = (path[i][1] - p[1]) * kx, ay = (path[i][0] - p[0]) * ky;
+    const dx = (path[i + 1][1] - path[i][1]) * kx, dy = (path[i + 1][0] - path[i][0]) * ky;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    const metres = Math.hypot(ax + t * dx, ay + t * dy);
+    if (metres < best.metres) {
+      best = { i, metres, point: [path[i][0] + t * (path[i + 1][0] - path[i][0]), path[i][1] + t * (path[i + 1][1] - path[i][1])] };
+    }
+  }
+  return best;
+}
+
+let trip = [], tripLine, frame, ends, fetchedAt = 0, moving = Promise.resolve();
+
+const heading = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
+
+// Glides along the road between two pings, turning at every corner.
+function glide(points) {
+  cancelAnimationFrame(frame);
+  const lengths = points.slice(1).map((p, i) => map.distance(points[i], p));
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 2500;
+  const start = performance.now();
+  const step = (now) => {
+    if (!rider) return;
+    const share = Math.min(1, (now - start) / duration);
+    let left = total * share, i = 0;
+    while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+    const from = points[i], to = points[i + 1], t = lengths[i] ? Math.min(1, left / lengths[i]) : 1;
+    const at = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    rider.setLatLng(at);
+    const arrow = rider.getElement()?.querySelector('svg');
+    if (arrow && lengths[i] > 1) arrow.style.transform = `rotate(${heading(from, to)}deg)`;
+    if (trip.length) tripLine.setLatLngs([at, ...trip.slice(snap(trip, at).i + 1)]);
+    if (share < 1) frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+}
+
+async function drive(p) {
+  if (!p || finished) return;
+  lastPing = p.at;
+  const next = [p.lat, p.lng];
+  if (!rider) {
+    const html = '<div><svg viewBox="0 0 24 24"><path d="M12 2 21 21 12 17 3 21Z"/></svg></div>';
+    rider = L.marker(next, { icon: L.divIcon({ html, className: 'rider', iconSize: [34, 34] }), title: 'Your rider', zIndexOffset: 1000 }).addTo(map);
+  }
+  // New route when the leg changes or the rider leaves it, at most once every 5 seconds.
+  const leg = status === 'PICKED_UP' ? 'drop' : 'pickup';
+  if ((!trip.length || trip.leg !== leg || snap(trip, next).metres > 70) && Date.now() - fetchedAt > 5000) {
+    fetchedAt = Date.now();
+    trip = await road(leg === 'drop' ? [next, ends[1]] : [next, ...ends]);
+    trip.leg = leg;
+    if (!rider) return;
+    tripLine.setLatLngs(trip);
+  }
+  const now = rider.getLatLng(), here = [now.lat, now.lng];
+  let points = [here, next];
+  if (trip.length > 1) {
+    const from = snap(trip, here), to = snap(trip, next);
+    if (from.metres < 70 && to.metres < 70 && to.i >= from.i) points = [here, ...trip.slice(from.i + 1, to.i + 1), to.point];
+  }
+  glide(points);
+  map.panInside(next, { padding: [60, 60] });
+}
+// One ping at a time, so a slow route request cannot reorder them.
+const moveRider = (p) => (moving = moving.then(() => drive(p)).catch(() => {}));
+
 function progress() {
   const reached = Object.keys(STEPS).indexOf(status);
   const percent = Math.max(0, reached) * 25 + '%';
@@ -107,7 +187,9 @@ function drawMap(data) {
   const points = [data.restaurant, data.drop].map((p) => [p.lat, p.lng]);
   L.marker(points[0], { icon: icon('🍅'), title: 'Restaurant' }).addTo(map);
   L.marker(points[1], { icon: icon('🏠'), title: 'Delivery address' }).addTo(map);
-  L.polyline(points, { color: '#c81e3a', dashArray: '6 8' }).addTo(map);
+  ends = points;
+  tripLine = L.polyline([], { color: '#c81e3a', weight: 6, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+  road(points).then((path) => { if (!trip.length && !finished) tripLine.setLatLngs(path); });
   map.fitBounds(points, { padding: [50, 50], maxZoom: 15 });
 }
 
@@ -121,7 +203,7 @@ function show(event, data) {
     finished = status === 'DELIVERED' || status === 'CANCELLED';
     if (!map) drawMap(data);
     moveRider(data.rider_location);
-    if (finished && rider) { rider.remove(); rider = null; }
+    if (finished && rider) { cancelAnimationFrame(frame); rider.remove(); rider = null; }
     const waiting = status === 'READY' && !hasRider;
     $('headline').textContent = waiting ? 'Food is ready. Finding a rider' : HEADLINES[status];
     progress();

@@ -29,12 +29,25 @@ console.log(`\nOpen this now:\n${base}/track#order=${order.id}&token=${customer.
 
 let position = { lat: 26.442, lng: 80.322 };
 const ping = () => call(`/api/riders/${rider.id}/location`, position, rider);
-const drive = async (target, steps = 10) => {
-  const from = position;
+// Follows real roads, so the map shows the rider turning at corners.
+const roadTo = async (target) => {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${position.lng},${position.lat};${target.lng},${target.lat}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    return (await res.json()).routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+  } catch {
+    console.log('Road service unavailable, driving straight');
+    return Array.from({ length: 11 }, (_, i) => ({
+      lat: position.lat + ((target.lat - position.lat) * i) / 10, lng: position.lng + ((target.lng - position.lng) * i) / 10,
+    }));
+  }
+};
+const drive = async (target, steps = 24) => {
+  const path = await roadTo(target);
   for (let i = 1; i <= steps; i++) {
-    position = { lat: from.lat + ((target.lat - from.lat) * i) / steps, lng: from.lng + ((target.lng - from.lng) * i) / steps };
+    position = path[Math.round(((path.length - 1) * i) / steps)];
     await ping();
-    await sleep(3000);
+    await sleep(2500);
   }
 };
 const status = (actor, next) => call(`/api/orders/${order.id}/status`, { status: next }, actor);
