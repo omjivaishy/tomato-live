@@ -23,6 +23,12 @@ Events: `snapshot` on connect, `status` on changes, `location` on each rider pin
 ETA assumes 20 km/h, roads 1.3x the straight line and 15 minutes of cooking. It ignores a rider's other orders.
 Demo: `WEBHOOK_SECRET=... node scripts/demo.mjs <url>` and open the printed link.
 
+## AI support
+`POST /api/support/ask`: `{ "question": "...", "order_id": "optional, else your latest" }`.
+Tools: `get_order_status`, `get_delay_reason`. Gemini must call a tool before answering; delay reasons are decided by rules.
+Without `LLM_API_KEY`, or if Gemini fails, a template answer built from the same data is returned (`source: "template"`).
+Ops view of current delays: `GET /api/admin/delays`.
+
 ## Test logins
 Created at startup when `SEED_PASSWORD` is set: `customer@`, `restaurant@`, `rider@`, `admin@tomato.test`.
 Password: `tomato123`.
@@ -35,7 +41,8 @@ Password: `tomato123`.
 | v3 | Rider locations, nearest search, offline after 60s | Done |
 | v4 | Queue-driven dispatch, offers, 30s timeout, capacity | Done |
 | v5 | Live tracking (SSE), ETA, `/track` page | Done |
-| v6-v7 | AI, release | Planned |
+| v6 | AI support with tool calls, delay reasons | Done |
+| v7 | Release | Planned |
 | v8-v10 | Rate limiting, batching, surge | Planned |
 
 ## AI usage log
@@ -44,3 +51,4 @@ Password: `tomato123`.
 - v3: Claude generated rider locations and their tests.
 - v4: Claude generated dispatch and its race tests.
 - v5: Claude generated live tracking, the tracking page and their tests.
+- v6: Claude generated AI support and its tests.

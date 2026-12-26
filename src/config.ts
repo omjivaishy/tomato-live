@@ -8,6 +8,8 @@ const env = z.object({
   JWT_SECRET: z.string().min(32),
   EVAL_ENABLED: z.enum(['true', 'false']).default('false'),
   PAYMENT_WEBHOOK_SECRET: z.string().min(1),
+  LLM_API_KEY: z.string().optional(),
+  LLM_MODEL: z.string().default('gemini-3.5-flash-lite'),
   SEED_PASSWORD: z.string().optional(),
 }).parse(process.env);
 

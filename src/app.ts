@@ -13,6 +13,7 @@ import { paymentRoutes } from './modules/payments/routes.ts';
 import { riderRoutes } from './modules/riders/routes.ts';
 import { dispatchRoutes } from './modules/dispatch/routes.ts';
 import { trackingRoutes } from './modules/tracking/routes.ts';
+import { supportRoutes } from './modules/support/routes.ts';
 import { redis } from './redis.ts';
 
 export async function buildApp({ logger = true } = {}) {
@@ -41,6 +42,7 @@ export async function buildApp({ logger = true } = {}) {
   await app.register(riderRoutes);
   await app.register(dispatchRoutes);
   await app.register(trackingRoutes);
+  await app.register(supportRoutes);
   await app.register(paymentRoutes);
   if (config.evalEnabled) await app.register(evalRoutes);
   return app;

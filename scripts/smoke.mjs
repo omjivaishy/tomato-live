@@ -41,4 +41,6 @@ if (!offer) {
 await call(`/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, {}, auth(rider));
 await call(`/api/orders/${order.id}/status`, { status: 'PICKED_UP' }, auth(rider));
 await call(`/api/orders/${order.id}/status`, { status: 'DELIVERED' }, auth(rider));
+const support = await call('/api/support/ask', { question: 'Where is my order?', order_id: order.id }, auth(actors.customers[0]));
+console.log(`AI (${support.source}): ${support.answer}`);
 console.log('smoke test passed');

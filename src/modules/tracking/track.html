@@ -27,6 +27,8 @@
   <div id="eta"></div>
   <div id="map"></div>
   <ol id="steps"></ol>
+  <button id="why">Why is it late?</button>
+  <p id="answer"></p>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -74,6 +76,14 @@ function show(event, data) {
 async function track(orderId, token) {
   $('login').hidden = true;
   $('view').hidden = false;
+  $('why').onclick = async () => {
+    $('answer').textContent = 'Checking…';
+    const res = await fetch('/api/support/ask', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ question: 'Why is my order late?', order_id: orderId }),
+    }).catch(() => null);
+    $('answer').textContent = res?.ok ? (await res.json()).answer : 'Support is unavailable. Please try again.';
+  };
   while (!finished) {
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/track`, { headers: { authorization: `Bearer ${token}` } });
