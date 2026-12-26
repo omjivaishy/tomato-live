@@ -17,6 +17,11 @@ const cleanup = { removeOnComplete: true, removeOnFail: true };
 
 let queue: Queue | undefined;
 
+// The sweeper stops querying when nobody uses the API, so a serverless database can sleep.
+const IDLE_AFTER_MS = 35 * 60_000; // longer than the 30 minutes a waiting order is retried
+let lastActivity = Date.now();
+export const touch = () => { lastActivity = Date.now(); };
+
 export async function enqueueDispatch(orderId: string) {
   await queue?.add('dispatch', { orderId }, { ...cleanup, jobId: `dispatch-${orderId}` });
 }
@@ -40,6 +45,7 @@ export function startDispatch(onError: (err: unknown) => void) {
 
   // Safety net: recovers lost jobs and retries orders that are still waiting for a rider.
   const sweeper = setInterval(async () => {
+    if (Date.now() - lastActivity > IDLE_AFTER_MS) return;
     try {
       const overdue = await pool.query("SELECT id FROM offers WHERE status = 'PENDING' AND expires_at <= now() LIMIT 500");
       for (const { id } of overdue.rows) await expireOffer(id);

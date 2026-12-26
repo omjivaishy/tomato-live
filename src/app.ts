@@ -15,6 +15,7 @@ import { dispatchRoutes } from './modules/dispatch/routes.ts';
 import { trackingRoutes } from './modules/tracking/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
 import { limits, registerRateLimit } from './rate-limit.ts';
+import { touch } from './modules/dispatch/queue.ts';
 import { redis } from './redis.ts';
 
 export async function buildApp({ logger = true } = {}) {
@@ -22,6 +23,7 @@ export async function buildApp({ logger = true } = {}) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrors(app);
+  app.addHook('onRequest', async (req) => { if (req.url.startsWith('/api/')) touch(); });
 
   await app.register(fastifyJwt, { secret: config.JWT_SECRET, sign: { expiresIn: '12h' } });
   await app.register(swagger, {
