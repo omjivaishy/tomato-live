@@ -7,6 +7,7 @@ const env = z.object({
   REDIS_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32),
   EVAL_ENABLED: z.enum(['true', 'false']).default('false'),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(1),
   SEED_PASSWORD: z.string().optional(),
 }).parse(process.env);
 

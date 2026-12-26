@@ -12,6 +12,11 @@ Needs Node 22+, PostgreSQL 14+ and Redis.
 API docs: `/docs`. Health check: `/health`.
 Tests: `npm test` (writes to the database in `DATABASE_URL`, so use a local one, with `EVAL_ENABLED=true`).
 
+## Orders
+`POST /api/orders` (customer, `Idempotency-Key` header): `restaurant_id`, `items: [{name, qty, price}]` (or `total`), optional `drop: {lat, lng}`.
+`POST /api/orders/:id/status`: `{ "status": "ACCEPTED" }`. An order must be paid before it can be accepted.
+Cancel: customer while PLACED, restaurant until ACCEPTED, admin until READY. Refunds are not handled.
+
 ## Test logins
 Created at startup when `SEED_PASSWORD` is set: `customer@`, `restaurant@`, `rider@`, `admin@tomato.test`.
 Password: `tomato123`.
@@ -20,8 +25,10 @@ Password: `tomato123`.
 | Version | Feature | Status |
 |---|---|---|
 | v1 | Auth, roles, errors, docs, eval actors | Done |
-| v2-v7 | Orders, payments, locations, dispatch, tracking, AI, release | Planned |
+| v2 | Orders, idempotency, state machine, payment webhook | Done |
+| v3-v7 | Locations, dispatch, tracking, AI, release | Planned |
 | v8-v10 | Rate limiting, batching, surge | Planned |
 
 ## AI usage log
 - v1: Claude generated the project foundation and tests.
+- v2: Claude generated orders, payments and their tests.
