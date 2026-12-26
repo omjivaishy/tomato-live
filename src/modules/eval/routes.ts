@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { transaction } from '../../db.ts';
+import { limits } from '../../rate-limit.ts';
 
 const count = z.number().int().min(0).max(500).default(0);
 const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
@@ -9,6 +10,7 @@ const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
 /** Test hook. Registered only when EVAL_ENABLED=true. */
 export const evalRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/api/eval/actors', {
+    config: limits.none, // test hook
     schema: {
       tags: ['eval'],
       body: z.object({

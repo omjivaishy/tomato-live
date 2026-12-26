@@ -14,6 +14,7 @@ import { riderRoutes } from './modules/riders/routes.ts';
 import { dispatchRoutes } from './modules/dispatch/routes.ts';
 import { trackingRoutes } from './modules/tracking/routes.ts';
 import { supportRoutes } from './modules/support/routes.ts';
+import { limits, registerRateLimit } from './rate-limit.ts';
 import { redis } from './redis.ts';
 
 export async function buildApp({ logger = true } = {}) {
@@ -33,7 +34,9 @@ export async function buildApp({ logger = true } = {}) {
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
   app.get('/', { schema: { hide: true } }, async (_req, reply) => reply.redirect('/docs'));
-  app.get('/health', async () => {
+  await registerRateLimit(app); // before the routes it protects
+
+  app.get('/health', { config: limits.none }, async () => {
     await Promise.all([pool.query('SELECT 1'), redis.ping()]);
     return { ok: true };
   });

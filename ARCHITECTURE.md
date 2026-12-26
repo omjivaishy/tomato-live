@@ -77,6 +77,6 @@ Safety rules:
 - An order waiting over 30 minutes is no longer retried.
 - Cancelling a paid order does not refund it.
 - The wording check on AI answers catches only false "delivered", "cancelled" and "picked up" claims.
-- No rate limiting yet.
+- Rate limits are counted in Redis and are switched off while Redis is unreachable.
 - The eval endpoint creates accounts for anyone while `EVAL_ENABLED=true`; turn it off outside testing.
 - Free hosting tiers sleep when idle, and the free Redis does not persist data.

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError } from '../../errors.ts';
+import { limits } from '../../rate-limit.ts';
 import { requireRole } from '../auth/guard.ts';
 import { nearestRiders, removeOffline, saveLocation } from './locations.ts';
 
@@ -16,6 +17,7 @@ export const riderRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onClose', async () => clearInterval(sweeper));
 
   app.post('/api/riders/:id/location', {
+    config: limits.location,
     onRequest: requireRole('rider'),
     schema: { tags: ['riders'], security, params: z.object({ id: z.uuid() }), body: z.object({ lat, lng }) },
   }, async (req) => {

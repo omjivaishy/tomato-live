@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { pool } from '../../db.ts';
 import { AppError } from '../../errors.ts';
+import { limits } from '../../rate-limit.ts';
 import { requireRole } from './guard.ts';
 import { verifyPassword } from './password.ts';
 import { createUser } from './users.ts';
@@ -10,6 +11,7 @@ const credentials = { email: z.email(), password: z.string().min(8).max(100) };
 
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/api/auth/register', {
+    config: limits.auth,
     schema: {
       tags: ['auth'],
       body: z.object({
@@ -29,6 +31,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/api/auth/login', {
+    config: limits.auth,
     schema: { tags: ['auth'], body: z.object(credentials) },
   }, async (req) => {
     const { rows } = await pool.query('SELECT id, role, password_hash FROM users WHERE email = $1', [

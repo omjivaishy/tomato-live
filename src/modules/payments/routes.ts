@@ -4,6 +4,7 @@ import { config } from '../../config.ts';
 import { transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
 import { notifyOrder } from '../tracking/bus.ts';
+import { limits } from '../../rate-limit.ts';
 import { verify } from './signature.ts';
 
 const event = z.object({
@@ -17,7 +18,7 @@ export const paymentRoutes: FastifyPluginAsync = async (app) => {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
-  app.post('/api/payments/webhook', { schema: { tags: ['payments'] } }, async (req) => {
+  app.post('/api/payments/webhook', { config: limits.webhook, schema: { tags: ['payments'] } }, async (req) => {
     const raw = req.body as Buffer;
     const header = req.headers['x-signature'];
     if (!Buffer.isBuffer(raw) || typeof header !== 'string' || !verify(config.PAYMENT_WEBHOOK_SECRET, header, raw)) {

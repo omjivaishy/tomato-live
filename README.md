@@ -25,6 +25,10 @@ Each takes the server URL and needs `WEBHOOK_SECRET` set and `EVAL_ENABLED=true`
 - `scripts/simulate.mjs`: 200 orders, 100 moving riders (`ORDERS`, `RIDERS`, `SECONDS` change this).
 - `sh scripts/check-secrets.sh`: scans the Git history.
 
+## Rate limits
+Per minute, per signed-in user (otherwise per client address): login and register 20, AI support 20, location pings 60,
+payment webhook 3000, everything else 1200. `/health` and the eval hook are not limited. Over the limit: `429 RATE_LIMITED`.
+
 ## Orders
 `POST /api/orders` (customer, `Idempotency-Key` header): `restaurant_id`, `items: [{name, qty, price}]` (or `total`), optional `drop: {lat, lng}`.
 `POST /api/orders/:id/status`: `{ "status": "ACCEPTED" }`. An order must be paid before it can be accepted.
@@ -56,7 +60,8 @@ Password: `tomato123`.
 | v5 | Live tracking (SSE), ETA, `/track` page | Done |
 | v6 | AI support with tool calls, delay reasons | Done |
 | v7 | Simulator, architecture notes, secret scan | Done |
-| v8-v10 | Rate limiting, batching, surge | Planned |
+| v8 | Rate limiting | Done |
+| v9-v10 | Batching, surge | Planned |
 
 ## AI usage log
 - v1: Claude generated the project foundation and tests.
@@ -66,4 +71,5 @@ Password: `tomato123`.
 - v5: Claude generated live tracking, the tracking page and their tests.
 - v6: Claude generated AI support and its tests.
 - v7: Claude generated the simulator, secret scan, ARCHITECTURE.md and README updates.
+- v8: Claude generated rate limiting and its tests.
 - Deployment and live checks were run by the repository owner.

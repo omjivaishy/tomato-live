@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { config } from '../../config.ts';
 import { pool } from '../../db.ts';
+import { limits } from '../../rate-limit.ts';
 import { requireRole } from '../auth/guard.ts';
 import { askGemini } from './gemini.ts';
 import { orderFacts, resolveOrder, runTool } from './tools.ts';
@@ -23,6 +24,7 @@ function template(f: Awaited<ReturnType<typeof orderFacts>>) {
 
 export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/api/support/ask', {
+    config: limits.support,
     onRequest: requireRole('customer', 'admin'),
     schema: {
       tags: ['support'], security,
