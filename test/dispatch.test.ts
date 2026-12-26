@@ -73,9 +73,12 @@ test('100 riders and 300 orders: no double assignment, no overload', async () =>
     await Promise.all(offers.map((o: any) => post(`/api/riders/${rider.id}/offers/${o.offer_id}/accept`, {}, auth(rider))));
   }));
 
-  const live = await pool.query(
-    "SELECT order_id, rider_id FROM offers WHERE order_id = ANY($1::uuid[]) AND status IN ('PENDING','ACCEPTED')", [orders]);
-  expect(live.rowCount).toBe(200);
+  // In a surge some orders yield to older ones, so the sweeper may fill the last slots.
+  const live = await waitFor(async () => {
+    const result = await pool.query(
+      "SELECT order_id, rider_id FROM offers WHERE order_id = ANY($1::uuid[]) AND status IN ('PENDING','ACCEPTED')", [orders]);
+    return result.rowCount === 200 ? result : undefined;
+  });
   expect(new Set(live.rows.map((r) => r.order_id)).size).toBe(200);
   const riders = await pool.query('SELECT load, capacity FROM riders WHERE user_id = ANY($1::uuid[])', [riderIds]);
   expect(riders.rows.every((r) => r.load === 2 && r.capacity === 2)).toBe(true);

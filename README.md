@@ -30,6 +30,11 @@ A ready order goes first to a rider already heading to a pickup within 1 km, if 
 Otherwise the nearest idle rider, then any rider with a free slot. `GET /api/riders/:id/route` shows the stops in order.
 Check: `WEBHOOK_SECRET=... node scripts/batch.mjs <url>`.
 
+## Surge
+An area (2 km around a restaurant) is in surge when at least 3 ready orders wait and they outnumber the free rider slots within 5 km.
+Then older orders go first, the rider radius grows to 8 km and batching allows 1.5 km between pickups and 3 km between drops.
+Ops view: `GET /api/admin/surge`. Check: `WEBHOOK_SECRET=... node scripts/surge.mjs <url>`.
+
 ## Rate limits
 Per minute, per signed-in user (otherwise per client address): login and register 20, AI support 20, location pings 60,
 payment webhook 3000, everything else 1200. `/health` and the eval hook are not limited. Over the limit: `429 RATE_LIMITED`.
@@ -67,7 +72,7 @@ Password: `tomato123`.
 | v7 | Simulator, architecture notes, secret scan | Done |
 | v8 | Rate limiting | Done |
 | v9 | Batching 2 orders on one route | Done |
-| v10 | Surge-aware assignment | Planned |
+| v10 | Surge-aware assignment | Done |
 
 ## AI usage log
 - v1: Claude generated the project foundation and tests.
@@ -79,4 +84,5 @@ Password: `tomato123`.
 - v7: Claude generated the simulator, secret scan, ARCHITECTURE.md and README updates.
 - v8: Claude generated rate limiting and its tests.
 - v9: Claude generated order batching and its tests.
+- v10: Claude generated surge-aware assignment and its tests.
 - Deployment and live checks were run by the repository owner.

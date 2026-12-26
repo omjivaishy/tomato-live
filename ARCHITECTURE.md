@@ -66,6 +66,10 @@ Safety rules:
 Candidates are ranked: batchable trip, idle, then other free slot; nearest first within a rank. Capacity is still reserved atomically.
 The route is all pickups, then drops, nearest stop next. It is a simple rule, not an optimal route.
 
+## Surge
+Surge is computed at dispatch time from waiting orders and free slots, with nothing stored. Oldest first is approximate:
+orders dispatched at the same moment can overtake each other. It never relaxes capacity or the one-offer rule.
+
 ## Trade-offs
 | Choice | Gain | Cost |
 |---|---|---|
@@ -77,7 +81,7 @@ The route is all pickups, then drops, nearest stop next. It is a simple rule, no
 | Rules decide delay reasons | No invented causes | Only the listed reasons |
 
 ## Known limits
-- Riders are searched within 5 km of the restaurant.
+- Riders are searched within 5 km of the restaurant, 8 km in a surge.
 - An order waiting over 30 minutes is no longer retried.
 - Cancelling a paid order does not refund it.
 - The wording check on AI answers catches only false "delivered", "cancelled" and "picked up" claims.

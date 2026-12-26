@@ -1,22 +1,22 @@
 import type pg from 'pg';
 import { km, type Point } from '../tracking/eta.ts';
 
-const MAX_PICKUP_GAP_KM = 1;
-const MAX_DROP_GAP_KM = 2;
+const NORMAL = { pickupKm: 1, dropKm: 2 };
+const SURGE = { pickupKm: 1.5, dropKm: 3 };
 
 export type Job = { status: string; restaurant: Point; drop: Point };
 export type ActiveJob = Job & { orderId: string };
 export type Stop = { order_id: string; type: 'pickup' | 'drop'; lat: number; lng: number };
 
 /** Can a rider who holds `held` take `next` on the same trip? Only before the first pickup. */
-export const compatible = (held: Job, next: Job) =>
-  held.status === 'READY' && km(held.restaurant, next.restaurant) <= MAX_PICKUP_GAP_KM &&
-  km(held.drop, next.drop) <= MAX_DROP_GAP_KM;
+export const compatible = (held: Job, next: Job, limit = NORMAL) =>
+  held.status === 'READY' && km(held.restaurant, next.restaurant) <= limit.pickupKm &&
+  km(held.drop, next.drop) <= limit.dropKm;
 
 /** 0: batch onto an existing trip, 1: idle rider, 2: has a free slot but is going elsewhere. */
-export function batchRank(held: Job[], next: Job) {
+export function batchRank(held: Job[], next: Job, surge = false) {
   if (!held.length) return 1;
-  return held.every((job) => compatible(job, next)) ? 0 : 2;
+  return held.every((job) => compatible(job, next, surge ? SURGE : NORMAL)) ? 0 : 2;
 }
 
 /** Offered or accepted orders that are still on the road, per rider. */

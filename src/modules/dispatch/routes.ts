@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors.ts';
 import { requireRole } from '../auth/guard.ts';
 import { startDispatch } from './queue.ts';
+import { surgeReport } from './surge.ts';
 import { acceptOffer, pendingOffers, riderRoute } from './service.ts';
 
 const security = [{ bearer: [] }];
@@ -20,6 +21,9 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
     }
     return { offers: await pendingOffers(req.params.id) };
   });
+
+  app.get('/api/admin/surge', { onRequest: requireRole('admin'), schema: { tags: ['admin'], security } },
+    async () => ({ areas: await surgeReport() }));
 
   app.get('/api/riders/:id/route', {
     onRequest: requireRole('rider', 'admin'),

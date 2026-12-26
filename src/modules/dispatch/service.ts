@@ -3,10 +3,10 @@ import { pool, transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
 import { notifyOrder } from '../tracking/bus.ts';
 import { activeJobs, batchRank, planRoute } from './batching.ts';
-import { lastLocation, nearestRiders } from '../riders/locations.ts';
+import { areaState } from './surge.ts';
+import { lastLocation } from '../riders/locations.ts';
 
 export const OFFER_SECONDS = 30;
-const RADIUS_KM = 5;
 const RETRY_SAME_RIDER_SECONDS = 60;
 
 /*
@@ -28,8 +28,9 @@ export async function dispatchOrder(orderId: string) {
     if (live.rowCount) return null;
 
     const at = (await db.query('SELECT lat, lng FROM restaurants WHERE user_id = $1', [order.restaurant_id])).rows[0];
-    const nearby = (await nearestRiders(at.lat, at.lng, RADIUS_KM, 1000)).map((r) => r.id);
-    if (!nearby.length) return null;
+    const { surge, older, free, nearby } = await areaState(db, at, orderId);
+    // In a rush, leave the free slots to the orders that have waited longer.
+    if (!free || (surge && older >= free)) return null;
     const { rows: candidates } = await db.query(
       `SELECT r.user_id AS id FROM unnest($1::uuid[]) WITH ORDINALITY AS n(id, position)
        JOIN riders r ON r.user_id = n.id
@@ -43,7 +44,7 @@ export async function dispatchOrder(orderId: string) {
     const jobs = await activeJobs(db, candidates.map((c) => c.id));
     const next = { status: 'READY', restaurant: at, drop: { lat: order.drop_lat ?? at.lat, lng: order.drop_lng ?? at.lng } };
     // The sort is stable, so riders of equal rank stay nearest first.
-    const ranked = candidates.map((c) => ({ id: c.id as string, rank: batchRank(jobs.get(c.id) ?? [], next) }))
+    const ranked = candidates.map((c) => ({ id: c.id as string, rank: batchRank(jobs.get(c.id) ?? [], next, surge) }))
       .sort((a, b) => a.rank - b.rank);
 
     for (const { id } of ranked) {
