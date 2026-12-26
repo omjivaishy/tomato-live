@@ -1,0 +1,36 @@
+import fastifyJwt from '@fastify/jwt';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import Fastify from 'fastify';
+import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import { config } from './config.ts';
+import { pool } from './db.ts';
+import { registerErrors } from './errors.ts';
+import { authRoutes } from './modules/auth/routes.ts';
+import { evalRoutes } from './modules/eval/routes.ts';
+import { redis } from './redis.ts';
+
+export async function buildApp({ logger = true } = {}) {
+  const app = Fastify({ logger });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  registerErrors(app);
+
+  await app.register(fastifyJwt, { secret: config.JWT_SECRET, sign: { expiresIn: '12h' } });
+  await app.register(swagger, {
+    openapi: {
+      info: { title: 'Tomato Live', version: '1.0.0' },
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    },
+    transform: jsonSchemaTransform,
+  });
+  await app.register(swaggerUi, { routePrefix: '/docs' });
+
+  app.get('/health', async () => {
+    await Promise.all([pool.query('SELECT 1'), redis.ping()]);
+    return { ok: true };
+  });
+  await app.register(authRoutes);
+  if (config.evalEnabled) await app.register(evalRoutes);
+  return app;
+}
