@@ -1,0 +1,94 @@
+import type pg from 'pg';
+import { pool, transaction } from '../../db.ts';
+import { AppError } from '../../errors.ts';
+import { nearestRiders } from '../riders/locations.ts';
+
+export const OFFER_SECONDS = 30;
+const RADIUS_KM = 5;
+const RETRY_SAME_RIDER_SECONDS = 60;
+
+/*
+ * Lock order in every transaction: order row first, then rider row. Rider capacity is
+ * reserved when the offer is made, so parallel dispatchers can never overbook a rider.
+ */
+const lockOrder = async (db: pg.PoolClient, id: string) =>
+  (await db.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [id])).rows[0];
+
+export const releaseSlot = (db: pg.PoolClient, riderId: string) =>
+  db.query('UPDATE riders SET load = GREATEST(load - 1, 0) WHERE user_id = $1', [riderId]);
+
+/** Offers a waiting order to the nearest rider with a free slot. Safe to call repeatedly. */
+export async function dispatchOrder(orderId: string) {
+  return transaction(async (db) => {
+    const order = await lockOrder(db, orderId);
+    if (!order || order.status !== 'READY' || order.rider_id) return null;
+    const live = await db.query("SELECT 1 FROM offers WHERE order_id = $1 AND status IN ('PENDING','ACCEPTED')", [orderId]);
+    if (live.rowCount) return null;
+
+    const at = (await db.query('SELECT lat, lng FROM restaurants WHERE user_id = $1', [order.restaurant_id])).rows[0];
+    const nearby = (await nearestRiders(at.lat, at.lng, RADIUS_KM, 1000)).map((r) => r.id);
+    if (!nearby.length) return null;
+    const { rows: candidates } = await db.query(
+      `SELECT r.user_id AS id FROM unnest($1::uuid[]) WITH ORDINALITY AS n(id, position)
+       JOIN riders r ON r.user_id = n.id
+       WHERE r.load < r.capacity AND NOT EXISTS (
+         SELECT 1 FROM offers o WHERE o.order_id = $2 AND o.rider_id = r.user_id
+         AND o.expires_at > now() - make_interval(secs => $3))
+       ORDER BY n.position LIMIT 20`,
+      [nearby, orderId, RETRY_SAME_RIDER_SECONDS],
+    );
+
+    for (const { id } of candidates) {
+      // Re-checked atomically: another dispatcher may have taken the last slot.
+      const reserved = await db.query('UPDATE riders SET load = load + 1 WHERE user_id = $1 AND load < capacity', [id]);
+      if (!reserved.rowCount) continue;
+      const { rows } = await db.query(
+        'INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1,$2, now() + make_interval(secs => $3)) RETURNING id',
+        [orderId, id, OFFER_SECONDS],
+      );
+      return { offerId: rows[0].id as string, riderId: id as string };
+    }
+    return null;
+  });
+}
+
+export async function acceptOffer(offerId: string, riderId: string) {
+  return transaction(async (db) => {
+    const offer = (await db.query('SELECT order_id FROM offers WHERE id = $1 AND rider_id = $2', [offerId, riderId])).rows[0];
+    if (!offer) throw new AppError(404, 'OFFER_NOT_FOUND', 'Offer not found');
+    const order = await lockOrder(db, offer.order_id);
+    const current = (await db.query('SELECT status, expires_at > now() AS open FROM offers WHERE id = $1', [offerId])).rows[0];
+    const accepted = { offer_id: offerId, order_id: order.id as string, status: 'ACCEPTED' };
+    if (current.status === 'ACCEPTED') return accepted; // a repeated request is harmless
+    if (current.status !== 'PENDING' || !current.open || order.status !== 'READY') {
+      throw new AppError(409, 'OFFER_UNAVAILABLE', 'This offer is no longer available');
+    }
+    await db.query("UPDATE offers SET status = 'ACCEPTED' WHERE id = $1", [offerId]);
+    await db.query('UPDATE orders SET rider_id = $2, updated_at = now() WHERE id = $1', [order.id, riderId]);
+    return accepted;
+  });
+}
+
+/** Returns the order to dispatch again, or null if there was nothing to expire. */
+export async function expireOffer(offerId: string) {
+  return transaction(async (db) => {
+    const offer = (await db.query('SELECT order_id FROM offers WHERE id = $1', [offerId])).rows[0];
+    if (!offer) return null;
+    await lockOrder(db, offer.order_id);
+    const { rows } = await db.query(
+      "UPDATE offers SET status = 'EXPIRED' WHERE id = $1 AND status = 'PENDING' AND expires_at <= now() RETURNING rider_id",
+      [offerId],
+    );
+    if (!rows[0]) return null;
+    await releaseSlot(db, rows[0].rider_id);
+    return offer.order_id as string;
+  });
+}
+
+export async function pendingOffers(riderId: string) {
+  const { rows } = await pool.query(
+    "SELECT id AS offer_id, order_id FROM offers WHERE rider_id = $1 AND status = 'PENDING' AND expires_at > now() ORDER BY expires_at",
+    [riderId],
+  );
+  return rows;
+}

@@ -14,7 +14,7 @@ const call = async (path, body, headers = {}) => {
   return json;
 };
 
-const actors = await call('/api/eval/actors', { riders: 1, restaurants: 1, customers: 1, near: { lat: 26.45, lng: 80.33 } });
+const actors = await call('/api/eval/actors', { riders: 1, restaurants: 1, customers: 1, near: { lat: 26.45, lng: 80.33 }, rider_capacity: 10 });
 const auth = (actor) => ({ authorization: `Bearer ${actor.token}` });
 const order = await call('/api/orders',
   { restaurant_id: actors.restaurants[0].id, items: [{ name: 'Roll', qty: 2, price: 120 }] },
@@ -24,7 +24,21 @@ const t = Math.floor(Date.now() / 1000);
 const v1 = createHmac('sha256', process.env.WEBHOOK_SECRET).update(`${t}.${body}`).digest('hex');
 await call('/api/payments/webhook', body, { 'x-signature': `t=${t},v1=${v1}` });
 await call(`/api/orders/${order.id}/status`, { status: 'ACCEPTED' }, auth(actors.restaurants[0]));
-await call(`/api/orders/${order.id}/status`, { status: 'READY' }, auth(actors.restaurants[0]));
 const rider = actors.riders[0];
 await call(`/api/riders/${rider.id}/location`, { lat: 26.451, lng: 80.331 }, auth(rider));
+await call(`/api/orders/${order.id}/status`, { status: 'READY' }, auth(actors.restaurants[0]));
+
+let offer;
+for (let i = 0; i < 20 && !offer; i++) {
+  await new Promise((done) => setTimeout(done, 500));
+  const res = await fetch(`${base}/api/riders/${rider.id}/offers`, { headers: auth(rider) });
+  offer = (await res.json()).offers.find((o) => o.order_id === order.id);
+}
+if (!offer) {
+  console.log('No offer arrived');
+  process.exit(1);
+}
+await call(`/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, {}, auth(rider));
+await call(`/api/orders/${order.id}/status`, { status: 'PICKED_UP' }, auth(rider));
+await call(`/api/orders/${order.id}/status`, { status: 'DELIVERED' }, auth(rider));
 console.log('smoke test passed');

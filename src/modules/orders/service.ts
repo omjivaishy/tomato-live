@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { pool, transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
+import { enqueueDispatch } from '../dispatch/queue.ts';
+import { releaseSlot } from '../dispatch/service.ts';
 import type { Role } from '../auth/guard.ts';
 import { TRANSITIONS, type Status } from './state.ts';
 
@@ -79,7 +81,7 @@ export async function createOrder(customerId: string, key: string, input: NewOrd
 }
 
 export async function changeStatus(id: string, next: Status, user: User) {
-  return transaction(async (db) => {
+  const updated = await transaction(async (db) => {
     const order = await find(db, id, true);
     assertParticipant(order, user);
     const allowed = TRANSITIONS[order.status as Status][next];
@@ -93,6 +95,15 @@ export async function changeStatus(id: string, next: Status, user: User) {
     }
     const { rows } = await db.query('UPDATE orders SET status = $2, updated_at = now() WHERE id = $1 RETURNING *', [id, next]);
     await db.query('INSERT INTO order_events (order_id, status, actor_id) VALUES ($1,$2,$3)', [id, next, user.sub]);
+    if (next === 'DELIVERED') await releaseSlot(db, order.rider_id);
+    if (next === 'CANCELLED') {
+      const freed = await db.query(
+        "UPDATE offers SET status = 'CANCELLED' WHERE order_id = $1 AND status IN ('PENDING','ACCEPTED') RETURNING rider_id", [id]);
+      for (const offer of freed.rows) await releaseSlot(db, offer.rider_id);
+    }
     return toJson(rows[0]);
   });
+  // Queued only after the commit. If this fails, the sweeper picks the order up.
+  if (next === 'READY') await enqueueDispatch(id).catch(() => {});
+  return updated;
 }
