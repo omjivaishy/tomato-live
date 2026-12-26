@@ -2,6 +2,9 @@
 
 Order dispatch and live tracking backend.
 
+- Live: https://tomato-live-gi56.onrender.com (API docs at `/docs`, tracking page at `/track`)
+- Design, data model and trade-offs: [ARCHITECTURE.md](ARCHITECTURE.md)
+
 ## Setup
 Needs Node 22+, PostgreSQL 14+ and Redis.
 
@@ -11,6 +14,16 @@ Needs Node 22+, PostgreSQL 14+ and Redis.
 
 API docs: `/docs`. Health check: `/health`.
 Tests: `npm test` (writes to the database in `DATABASE_URL`, so use a local one, with `EVAL_ENABLED=true`).
+
+Environment variables are listed in `.env.example`. `PAYMENT_WEBHOOK_SECRET` is required; `LLM_API_KEY` is optional.
+
+## Scripts
+Each takes the server URL and needs `WEBHOOK_SECRET` set and `EVAL_ENABLED=true` on the server.
+
+- `scripts/smoke.mjs`: one order from payment to delivery.
+- `scripts/demo.mjs`: prints a tracking link and drives a rider.
+- `scripts/simulate.mjs`: 200 orders, 100 moving riders (`ORDERS`, `RIDERS`, `SECONDS` change this).
+- `sh scripts/check-secrets.sh`: scans the Git history.
 
 ## Orders
 `POST /api/orders` (customer, `Idempotency-Key` header): `restaurant_id`, `items: [{name, qty, price}]` (or `total`), optional `drop: {lat, lng}`.
@@ -42,7 +55,7 @@ Password: `tomato123`.
 | v4 | Queue-driven dispatch, offers, 30s timeout, capacity | Done |
 | v5 | Live tracking (SSE), ETA, `/track` page | Done |
 | v6 | AI support with tool calls, delay reasons | Done |
-| v7 | Release | Planned |
+| v7 | Simulator, architecture notes, secret scan | Done |
 | v8-v10 | Rate limiting, batching, surge | Planned |
 
 ## AI usage log
@@ -52,3 +65,5 @@ Password: `tomato123`.
 - v4: Claude generated dispatch and its race tests.
 - v5: Claude generated live tracking, the tracking page and their tests.
 - v6: Claude generated AI support and its tests.
+- v7: Claude generated the simulator, secret scan, ARCHITECTURE.md and README updates.
+- Deployment and live checks were run by the repository owner.
