@@ -14,7 +14,7 @@ Tests: `npm test` (writes to the database in `DATABASE_URL`, so use a local one,
 
 ## Test logins
 Created at startup when `SEED_PASSWORD` is set: `customer@`, `restaurant@`, `rider@`, `admin@tomato.test`.
-Password: _add your demo password here after deploying_.
+Password: `tomato123`.
 
 ## Feature status
 | Version | Feature | Status |
