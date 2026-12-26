@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS offers (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_offer_per_order
   ON offers(order_id) WHERE status IN ('PENDING','ACCEPTED');
+CREATE INDEX IF NOT EXISTS offers_by_rider ON offers(rider_id, status);
 CREATE TABLE IF NOT EXISTS payment_events (
   event_id text PRIMARY KEY,
   order_id uuid NOT NULL REFERENCES orders(id),

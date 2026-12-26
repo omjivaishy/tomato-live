@@ -17,9 +17,14 @@ const drive = (a: Point, b: Point) => (km(a, b) * ROAD_FACTOR * 3600) / SPEED_KM
 
 export function etaSeconds(order: {
   status: string; restaurant: Point; drop: Point; rider: Point | null; secondsSinceAccepted: number;
+  /** Stops from the rider to this drop, when the trip has other orders. */
+  path?: Point[] | null;
 }) {
   const { status, restaurant, drop, rider } = order;
   if (status === 'DELIVERED' || status === 'CANCELLED') return null;
+  if (rider && order.path?.length) {
+    return Math.round(order.path.reduce((sum, stop, i) => sum + drive(i ? order.path![i - 1] : rider, stop), 0));
+  }
   if (status === 'PICKED_UP') return Math.round(drive(rider ?? restaurant, drop));
   let prep = 0;
   if (status === 'PLACED') prep = PREP_SECONDS;

@@ -2,7 +2,8 @@ import type pg from 'pg';
 import { pool, transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
 import { notifyOrder } from '../tracking/bus.ts';
-import { nearestRiders } from '../riders/locations.ts';
+import { activeJobs, batchRank, planRoute } from './batching.ts';
+import { lastLocation, nearestRiders } from '../riders/locations.ts';
 
 export const OFFER_SECONDS = 30;
 const RADIUS_KM = 5;
@@ -18,7 +19,7 @@ const lockOrder = async (db: pg.PoolClient, id: string) =>
 export const releaseSlot = (db: pg.PoolClient, riderId: string) =>
   db.query('UPDATE riders SET load = GREATEST(load - 1, 0) WHERE user_id = $1', [riderId]);
 
-/** Offers a waiting order to the nearest rider with a free slot. Safe to call repeatedly. */
+/** Offers a waiting order: first to a rider it can be batched with, else the nearest idle one. */
 export async function dispatchOrder(orderId: string) {
   return transaction(async (db) => {
     const order = await lockOrder(db, orderId);
@@ -35,11 +36,17 @@ export async function dispatchOrder(orderId: string) {
        WHERE r.load < r.capacity AND NOT EXISTS (
          SELECT 1 FROM offers o WHERE o.order_id = $2 AND o.rider_id = r.user_id
          AND o.expires_at > now() - make_interval(secs => $3))
-       ORDER BY n.position LIMIT 20`,
+       ORDER BY n.position`,
       [nearby, orderId, RETRY_SAME_RIDER_SECONDS],
     );
 
-    for (const { id } of candidates) {
+    const jobs = await activeJobs(db, candidates.map((c) => c.id));
+    const next = { status: 'READY', restaurant: at, drop: { lat: order.drop_lat ?? at.lat, lng: order.drop_lng ?? at.lng } };
+    // The sort is stable, so riders of equal rank stay nearest first.
+    const ranked = candidates.map((c) => ({ id: c.id as string, rank: batchRank(jobs.get(c.id) ?? [], next) }))
+      .sort((a, b) => a.rank - b.rank);
+
+    for (const { id } of ranked) {
       // Re-checked atomically: another dispatcher may have taken the last slot.
       const reserved = await db.query('UPDATE riders SET load = load + 1 WHERE user_id = $1 AND load < capacity', [id]);
       if (!reserved.rowCount) continue;
@@ -47,7 +54,7 @@ export async function dispatchOrder(orderId: string) {
         'INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1,$2, now() + make_interval(secs => $3)) RETURNING id',
         [orderId, id, OFFER_SECONDS],
       );
-      return { offerId: rows[0].id as string, riderId: id as string };
+      return { offerId: rows[0].id as string, riderId: id };
     }
     return null;
   });
@@ -94,4 +101,14 @@ export async function pendingOffers(riderId: string) {
     [riderId],
   );
   return rows;
+}
+
+/** The rider's stops in order, for the orders they have accepted. */
+export async function riderRoute(riderId: string) {
+  const { rows } = await pool.query(
+    "SELECT order_id FROM offers WHERE rider_id = $1 AND status = 'ACCEPTED'", [riderId]);
+  const accepted = new Set(rows.map((r) => r.order_id));
+  const jobs = ((await activeJobs(pool, [riderId])).get(riderId) ?? []).filter((j) => accepted.has(j.orderId));
+  const from = (await lastLocation(riderId)) ?? jobs[0]?.restaurant;
+  return from ? planRoute(from, jobs) : [];
 }

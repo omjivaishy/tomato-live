@@ -62,6 +62,10 @@ Safety rules:
 - Every transaction locks the order before the rider, and accept and expiry both re-check the offer under that lock.
 - A sweeper every 2s recovers lost jobs and retries waiting orders.
 
+## Batching
+Candidates are ranked: batchable trip, idle, then other free slot; nearest first within a rank. Capacity is still reserved atomically.
+The route is all pickups, then drops, nearest stop next. It is a simple rule, not an optimal route.
+
 ## Trade-offs
 | Choice | Gain | Cost |
 |---|---|---|
@@ -69,7 +73,7 @@ Safety rules:
 | Capacity reserved in PostgreSQL | Correct under parallel dispatch | More database work than Redis locks |
 | Locations only in Redis | Cheap writes | No location history; lost on restart until the next ping |
 | SSE | Simple, plain HTTP | Server-to-client only |
-| Straight-line ETA | No map API | Ignores roads, traffic and other orders on the rider |
+| Straight-line ETA | No map API | Ignores roads and traffic |
 | Rules decide delay reasons | No invented causes | Only the listed reasons |
 
 ## Known limits

@@ -1,5 +1,6 @@
 import { pool } from '../../db.ts';
 import { lastLocation } from '../riders/locations.ts';
+import { activeJobs, planRoute } from '../dispatch/batching.ts';
 import { etaSeconds } from './eta.ts';
 
 export async function trackingState(orderId: string) {
@@ -16,9 +17,17 @@ export async function trackingState(orderId: string) {
   const drop = { lat: row.drop_lat ?? row.lat, lng: row.drop_lng ?? row.lng };
   // A finished order stops revealing where the rider is.
   const rider = row.rider_id && !done ? await lastLocation(row.rider_id) : null;
-  const eta = etaSeconds({ status: row.status, restaurant, drop, rider, secondsSinceAccepted: Number(row.since_accepted ?? 0) });
+  let path = null;
+  if (rider && (row.status === 'READY' || row.status === 'PICKED_UP')) {
+    const jobs = (await activeJobs(pool, [row.rider_id])).get(row.rider_id) ?? [];
+    if (jobs.length > 1) {
+      const stops = planRoute(rider, jobs);
+      path = stops.slice(0, stops.findIndex((s) => s.order_id === row.id && s.type === 'drop') + 1);
+    }
+  }
+  const eta = etaSeconds({ status: row.status, restaurant, drop, rider, path, secondsSinceAccepted: Number(row.since_accepted ?? 0) });
   return {
     order_id: row.id as string, status: row.status as string, payment_status: row.payment_status as string,
-    rider_id: row.rider_id as string | null, restaurant, drop, rider_location: rider, eta_seconds: eta, done,
+    rider_id: row.rider_id as string | null, restaurant, drop, rider_location: rider, eta_seconds: eta, done, path,
   };
 }

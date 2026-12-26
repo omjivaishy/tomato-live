@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError } from '../../errors.ts';
 import { requireRole } from '../auth/guard.ts';
 import { startDispatch } from './queue.ts';
-import { acceptOffer, pendingOffers } from './service.ts';
+import { acceptOffer, pendingOffers, riderRoute } from './service.ts';
 
 const security = [{ bearer: [] }];
 
@@ -19,6 +19,16 @@ export const dispatchRoutes: FastifyPluginAsyncZod = async (app) => {
       throw new AppError(403, 'FORBIDDEN', 'These offers are not yours');
     }
     return { offers: await pendingOffers(req.params.id) };
+  });
+
+  app.get('/api/riders/:id/route', {
+    onRequest: requireRole('rider', 'admin'),
+    schema: { tags: ['dispatch'], security, params: z.object({ id: z.uuid() }) },
+  }, async (req) => {
+    if (req.user.role === 'rider' && req.params.id !== req.user.sub) {
+      throw new AppError(403, 'FORBIDDEN', 'This route is not yours');
+    }
+    return { stops: await riderRoute(req.params.id) };
   });
 
   app.post('/api/riders/:id/offers/:offerId/accept', {

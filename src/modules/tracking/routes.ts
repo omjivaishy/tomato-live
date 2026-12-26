@@ -59,7 +59,8 @@ export const trackingRoutes: FastifyPluginAsyncZod = async (app) => {
         unsubscribe.push(await bus.subscribe(riderChannel(riderId), onLocation));
       }
       if (event === 'status' && !changed) return;
-      const { done, ...data } = state;
+      // `path` holds other customers' addresses, so it never leaves the server.
+      const { done, path, ...data } = state;
       send(event, data);
       if (done) res.end();
     };

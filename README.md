@@ -25,6 +25,11 @@ Each takes the server URL and needs `WEBHOOK_SECRET` set and `EVAL_ENABLED=true`
 - `scripts/simulate.mjs`: 200 orders, 100 moving riders (`ORDERS`, `RIDERS`, `SECONDS` change this).
 - `sh scripts/check-secrets.sh`: scans the Git history.
 
+## Batching
+A ready order goes first to a rider already heading to a pickup within 1 km, if the drops are within 2 km of each other.
+Otherwise the nearest idle rider, then any rider with a free slot. `GET /api/riders/:id/route` shows the stops in order.
+Check: `WEBHOOK_SECRET=... node scripts/batch.mjs <url>`.
+
 ## Rate limits
 Per minute, per signed-in user (otherwise per client address): login and register 20, AI support 20, location pings 60,
 payment webhook 3000, everything else 1200. `/health` and the eval hook are not limited. Over the limit: `429 RATE_LIMITED`.
@@ -37,7 +42,7 @@ Cancel: customer while PLACED, restaurant until ACCEPTED, admin until READY. Ref
 ## Live tracking
 `GET /api/orders/:id/track` (SSE, `Authorization: Bearer <token>`), for people involved in the order.
 Events: `snapshot` on connect, `status` on changes, `location` on each rider ping, `eta` every 15s. The stream closes when the order finishes.
-ETA assumes 20 km/h, roads 1.3x the straight line and 15 minutes of cooking. It ignores a rider's other orders.
+ETA assumes 20 km/h, roads 1.3x the straight line and 15 minutes of cooking. A batched trip adds its other stops.
 Demo: `WEBHOOK_SECRET=... node scripts/demo.mjs <url>` and open the printed link.
 
 ## AI support
@@ -61,7 +66,8 @@ Password: `tomato123`.
 | v6 | AI support with tool calls, delay reasons | Done |
 | v7 | Simulator, architecture notes, secret scan | Done |
 | v8 | Rate limiting | Done |
-| v9-v10 | Batching, surge | Planned |
+| v9 | Batching 2 orders on one route | Done |
+| v10 | Surge-aware assignment | Planned |
 
 ## AI usage log
 - v1: Claude generated the project foundation and tests.
@@ -72,4 +78,5 @@ Password: `tomato123`.
 - v6: Claude generated AI support and its tests.
 - v7: Claude generated the simulator, secret scan, ARCHITECTURE.md and README updates.
 - v8: Claude generated rate limiting and its tests.
+- v9: Claude generated order batching and its tests.
 - Deployment and live checks were run by the repository owner.
