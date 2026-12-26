@@ -1,12 +1,21 @@
 import { redis } from '../../redis.ts';
+import { riderChannel } from '../tracking/bus.ts';
 
 const GEO = 'riders:geo';
 const SEEN = 'riders:seen';
 export const OFFLINE_AFTER_MS = 60_000;
 
-/** Two small writes per ping, sent in one round trip. */
+/** Two small writes and one publish per ping, sent in one round trip. No database work. */
 export async function saveLocation(riderId: string, lat: number, lng: number) {
-  await redis.multi().geoadd(GEO, lng, lat, riderId).zadd(SEEN, Date.now(), riderId).exec();
+  const at = Date.now();
+  await redis.multi().geoadd(GEO, lng, lat, riderId).zadd(SEEN, at, riderId)
+    .publish(riderChannel(riderId), JSON.stringify({ lat, lng, at })).exec();
+}
+
+export async function lastLocation(riderId: string) {
+  const [position] = await redis.geopos(GEO, riderId);
+  const at = await redis.zscore(SEEN, riderId);
+  return position && at ? { lng: Number(position[0]), lat: Number(position[1]), at: Number(at) } : null;
 }
 
 /** Nearest first. Silent riders are filtered here too, so results never wait for the sweeper. */

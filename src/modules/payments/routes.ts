@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { config } from '../../config.ts';
 import { transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
+import { notifyOrder } from '../tracking/bus.ts';
 import { verify } from './signature.ts';
 
 const event = z.object({
@@ -32,7 +33,7 @@ export const paymentRoutes: FastifyPluginAsync = async (app) => {
     if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Unsupported event');
     const { id, data } = parsed.data;
 
-    return transaction(async (db) => {
+    const result = await transaction(async (db) => {
       const order = (await db.query('SELECT total FROM orders WHERE id = $1 FOR UPDATE', [data.order_id])).rows[0];
       if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
       if (Math.round(data.amount * 100) !== Math.round(Number(order.total) * 100)) {
@@ -44,5 +45,7 @@ export const paymentRoutes: FastifyPluginAsync = async (app) => {
       await db.query("UPDATE orders SET payment_status = 'PAID', updated_at = now() WHERE id = $1", [data.order_id]);
       return { received: true, duplicate: false };
     });
+    await notifyOrder(data.order_id);
+    return result;
   });
 };

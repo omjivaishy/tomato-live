@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { pool, transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
 import { enqueueDispatch } from '../dispatch/queue.ts';
+import { notifyOrder } from '../tracking/bus.ts';
 import { releaseSlot } from '../dispatch/service.ts';
 import type { Role } from '../auth/guard.ts';
 import { TRANSITIONS, type Status } from './state.ts';
@@ -105,5 +106,6 @@ export async function changeStatus(id: string, next: Status, user: User) {
   });
   // Queued only after the commit. If this fails, the sweeper picks the order up.
   if (next === 'READY') await enqueueDispatch(id).catch(() => {});
+  await notifyOrder(id);
   return updated;
 }

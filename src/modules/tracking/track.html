@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Live tracking</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 480px; margin: 0 auto; padding: 12px; }
+  input, button { font: inherit; padding: 10px; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+  #eta { font-size: 1.8rem; font-weight: 700; margin: 4px 0; }
+  #map { height: 320px; border-radius: 12px; }
+  ol { list-style: none; padding: 0; } li { padding: 4px 0; opacity: .45; } li.on { opacity: 1; font-weight: 600; }
+  .pin { font-size: 26px; transition: transform 1s linear; }
+</style>
+</head>
+<body>
+<form id="login">
+  <input id="email" type="email" placeholder="Email" required>
+  <input id="password" type="password" placeholder="Password" required>
+  <input id="order" placeholder="Order ID" required>
+  <button>Track order</button>
+</form>
+<div id="view" hidden>
+  <div id="link">Connecting…</div>
+  <div id="eta"></div>
+  <div id="map"></div>
+  <ol id="steps"></ol>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const STEPS = { PLACED: 'Placed', ACCEPTED: 'Accepted', READY: 'Ready', PICKED_UP: 'Picked up', DELIVERED: 'Delivered' };
+let map, rider, status, finished = false, lastPing = 0;
+
+const icon = (emoji) => L.divIcon({ html: emoji, className: 'pin', iconSize: [30, 30] });
+const showEta = (s) => {
+  $('eta').textContent = status === 'DELIVERED' ? 'Delivered' : status === 'CANCELLED' ? 'Order cancelled'
+    : 'Arriving in ' + Math.max(1, Math.ceil(s / 60)) + ' min';
+};
+const moveRider = (p) => {
+  if (!p) return;
+  lastPing = p.at;
+  if (rider) rider.setLatLng([p.lat, p.lng]);
+  else rider = L.marker([p.lat, p.lng], { icon: icon('🛵') }).addTo(map);
+};
+
+function show(event, data) {
+  if (event !== 'location') {
+    status = data.status;
+    finished = status === 'DELIVERED' || status === 'CANCELLED';
+    if (!map) {
+      map = L.map('map');
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }).addTo(map);
+      const points = [data.restaurant, data.drop].map((p) => [p.lat, p.lng]);
+      L.marker(points[0], { icon: icon('🍅') }).addTo(map);
+      L.marker(points[1], { icon: icon('🏠') }).addTo(map);
+      map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
+    }
+    const reached = Object.keys(STEPS).indexOf(status);
+    $('steps').replaceChildren(...Object.entries(STEPS).map(([, label], i) => {
+      const li = document.createElement('li');
+      li.textContent = (i <= reached ? '✓ ' : '○ ') + label;
+      li.className = i <= reached ? 'on' : '';
+      return li;
+    }));
+    moveRider(data.rider_location);
+    if (finished && rider) { rider.remove(); rider = null; }
+  } else moveRider(data);
+  showEta(data.eta_seconds);
+}
+
+// fetch instead of EventSource, so the token travels in a header and not in the URL.
+async function track(orderId, token) {
+  $('login').hidden = true;
+  $('view').hidden = false;
+  while (!finished) {
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/track`, { headers: { authorization: `Bearer ${token}` } });
+      if (res.status >= 400 && res.status < 500) {
+        $('link').textContent = 'Cannot track this order. Reload and check your login and order ID.';
+        return;
+      }
+      if (!res.ok) throw new Error();
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop();
+        for (const block of blocks) {
+          const event = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (event && data) show(event, JSON.parse(data));
+          online();
+        }
+      }
+    } catch { /* retry below */ }
+    if (!finished) $('link').textContent = 'Reconnecting…';
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+function online() {
+  if (finished) $('link').textContent = 'Order closed';
+  else if (!rider) $('link').textContent = '● Live · waiting for rider';
+  else {
+    const age = Math.round((Date.now() - lastPing) / 1000);
+    $('link').textContent = age > 20 ? `Rider location last updated ${age}s ago` : '● Live';
+  }
+}
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/api/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: $('email').value, password: $('password').value }),
+  });
+  if (!res.ok) return alert('Wrong email or password');
+  track($('order').value.trim(), (await res.json()).token);
+});
+
+// Demo links carry the order and token after #, which browsers never send to the server.
+const link = new URLSearchParams(location.hash.slice(1));
+if (link.get('order') && link.get('token')) {
+  history.replaceState(null, '', location.pathname);
+  track(link.get('order'), link.get('token'));
+}
+</script>
+</body>
+</html>

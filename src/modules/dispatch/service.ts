@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { pool, transaction } from '../../db.ts';
 import { AppError } from '../../errors.ts';
+import { notifyOrder } from '../tracking/bus.ts';
 import { nearestRiders } from '../riders/locations.ts';
 
 export const OFFER_SECONDS = 30;
@@ -53,7 +54,7 @@ export async function dispatchOrder(orderId: string) {
 }
 
 export async function acceptOffer(offerId: string, riderId: string) {
-  return transaction(async (db) => {
+  const result = await transaction(async (db) => {
     const offer = (await db.query('SELECT order_id FROM offers WHERE id = $1 AND rider_id = $2', [offerId, riderId])).rows[0];
     if (!offer) throw new AppError(404, 'OFFER_NOT_FOUND', 'Offer not found');
     const order = await lockOrder(db, offer.order_id);
@@ -67,6 +68,8 @@ export async function acceptOffer(offerId: string, riderId: string) {
     await db.query('UPDATE orders SET rider_id = $2, updated_at = now() WHERE id = $1', [order.id, riderId]);
     return accepted;
   });
+  await notifyOrder(result.order_id);
+  return result;
 }
 
 /** Returns the order to dispatch again, or null if there was nothing to expire. */
