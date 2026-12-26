@@ -26,6 +26,7 @@ export async function buildApp({ logger = true } = {}) {
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
+  app.get('/', { schema: { hide: true } }, async (_req, reply) => reply.redirect('/docs'));
   app.get('/health', async () => {
     await Promise.all([pool.query('SELECT 1'), redis.ping()]);
     return { ok: true };
